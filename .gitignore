@@ -1,0 +1,7 @@
+/tests/
+/artifact/results/
+/ref/
+/docs/design/
+__pycache__/
+*.py[cod]
+.pytest_cache/

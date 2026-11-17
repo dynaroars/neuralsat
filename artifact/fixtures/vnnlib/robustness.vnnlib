@@ -1,0 +1,11 @@
+(vnnlib-version <2.0>)
+(declare-network N
+    (declare-input X float32 [2])
+    (declare-output Y float32 [3])
+)
+; Two alternatives share the input region.
+(assert (>= X[0] 0.1))
+(assert (<= X[0] 0.2))
+(assert (>= X[1] -1.0))
+(assert (<= X[1] 1.0))
+(assert (or (>= Y[1] Y[0]) (>= Y[2] Y[0])))
