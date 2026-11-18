@@ -1,10 +1,13 @@
-from ...expression import Expression, constant
+from beartype import beartype
+from ...core.expression import Expression, constant
 from ...tensor.data import constant_elements
 from ...tensor.operations import Gather, Reshape
 from ...tensor.shape import broadcast
 
 
+@beartype
 def label_scores(scores: object, label: object) -> tuple[Expression, Expression, Expression]:
+    # Select designated class scores with validated label and batch shapes.
     scores, label = constant(scores), constant(label)
     if scores.sort != 'Real' or not scores.shape or scores.shape[-1] == 0:
         raise ValueError('Class scores require a nonempty final class axis.')

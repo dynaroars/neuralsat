@@ -1,10 +1,13 @@
-from ..expression import Expression, constant
+from beartype import beartype
+from ..core.expression import Expression, constant
 from .node import node
 from .data import constant_elements
 from .shape import broadcast, normalize_axis, reshape_shape
 
 
+@beartype
 def Concat(*values: object, axis: int = 0) -> Expression:
+    # Construct a symbolic concatenation along the selected tensor axis.
     operands = tuple(constant(value) for value in values)
     if not operands:
         raise ValueError('Concat requires at least one tensor.')
@@ -19,7 +22,9 @@ def Concat(*values: object, axis: int = 0) -> Expression:
     return node('concat', operands, tuple(shape), sort=operands[0].sort, axis=index)
 
 
+@beartype
 def Stack(*values: object, axis: int = 0) -> Expression:
+    # Insert an axis and concatenate symbolic operands along it.
     operands = tuple(constant(value) for value in values)
     if not operands:
         raise ValueError('Stack requires at least one value.')
@@ -31,20 +36,26 @@ def Stack(*values: object, axis: int = 0) -> Expression:
     return node('stack', operands, shape, sort=first.sort, axis=index)
 
 
+@beartype
 def Reshape(value: object, shape: tuple[int, ...]) -> Expression:
+    # Construct a reshape after validating that the element count is preserved.
     expression = constant(value)
     return node('reshape', (expression,), reshape_shape(expression.shape, tuple(shape)), sort=expression.sort,
                 dtype=dict(expression.attributes).get('dtype', dict(expression.attributes).get('source_dtype', 'real')))
 
 
+@beartype
 def Where(condition: object, yes: object, no: object) -> Expression:
+    # Construct an elementwise conditional selection with compatible operand shapes.
     condition, yes, no = constant(condition), constant(yes), constant(no)
     if condition.sort != 'Bool' or yes.sort != no.sort:
         raise TypeError('Where requires a Boolean condition and matching branch sorts.')
     return node('where', (condition, yes, no), broadcast(condition.shape, yes.shape, no.shape), sort=yes.sort)
 
 
+@beartype
 def MatMul(left: object, right: object) -> Expression:
+    # Construct a symbolic matrix product with compatible broadcast dimensions.
     left, right = constant(left), constant(right)
     if left.sort != 'Real' or right.sort != 'Real' or not left.shape or not right.shape:
         raise ValueError('MatMul requires numeric tensors with rank at least one.')
@@ -57,7 +68,9 @@ def MatMul(left: object, right: object) -> Expression:
     return node('matmul', (left, right), shape)
 
 
+@beartype
 def Gather(value: object, indices: object, *, axis: int = -1) -> Expression:
+    # Construct a symbolic gather with validated axis and index shapes.
     value, indices = constant(value), constant(indices)
     index = normalize_axis(axis, len(value.shape))
     dtype = dict(indices.attributes).get('dtype', dict(indices.attributes).get('source_dtype'))

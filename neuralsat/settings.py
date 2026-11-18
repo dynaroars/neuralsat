@@ -1,0 +1,153 @@
+from beartype import beartype
+from dataclasses import dataclass
+
+
+@beartype
+@dataclass(frozen=True, slots=True)
+class Settings:
+    # Centralize and validate configurable solver, abstraction, and search defaults.
+    device: str = 'cuda'
+    timeout: float | None = None
+    dtype: str = 'float64'
+    allow_tf32: bool = False
+    slope_dtype: str = 'float32'
+    slope_cache_dtype: str = 'preserve'
+    optimization_start: str = 'warm'
+    maxpool_slope_initial: float = 0.0
+    slope_initial: float = 0.5
+    intermediate_iterations: int = 0
+    slope_iterations: int = 100
+    branch_iterations: int = 20
+    slope_learning_rate: float = 0.1
+    branch_learning_rate: float = 0.1
+    learning_rate_decay: float = 0.98
+    sparse_intermediate_wedges: bool = True
+    spatial_intermediate_representation: str = 'patch'
+    patch_max_bytes: int = 268435456
+    sparse_geometry_cache_bytes: int = 67108864
+    sparse_convolution_max_bytes: int = 268435456
+    sparse_convolution_working_factor: int = 4
+    intermediate_chunk_size: int = 512
+    leaf_coefficient_elements: int = 8388608
+    layernorm_pair_budget: int = 33554432
+    layernorm_tie_band: float = 0.01
+    softmax_group_chunk: int = 32
+    tangent_iterations: int = 64
+    polynomial_terms: int = 2048
+    polynomial_max_coordinates: int = 2048
+    polynomial_objective_chunk: int = 1
+    polynomial_enabled: bool = True
+    diffpoly_curvature: float = 0.5
+    diffpoly_fraction: float = 1.0
+    relational_bounds: bool = True
+    search_batch_size: int = 128
+    search_splits: int | None = None
+    search_depth: int | None = None
+    compiler_view_cache_entries: int = 4096
+    compiler_predicate_cache_entries: int = 16384
+    compiler_group_cache_entries: int = 128
+    literal_enclosure_cache_entries: int = 16384
+    branch_policy: str = 'fsb'
+    split_history_capacity: int = 8
+    refine_children: bool = False
+    child_interval_policy: str = 'fixed'
+    affine_mix_implementation: str = 'eager'
+    intermediate_slope_feature_policy: str = 'dense'
+    intermediate_slope_feature_sparsity: float = 0.9
+    intermediate_slope_policy: str = 'spatial'
+    spatial_slope_threshold: int = 512
+    optimize_intermediate: bool = True
+    joint_checkpoint: bool = False
+    joint_share_identical: bool = False
+    branch_candidates: int = 10
+    branch_probe_batch_multiplier: int = 2
+    probe_interval_policy: str = 'fixed'
+    branch_score_floor: float = 1e-6
+    domain_initial_capacity: int = 16
+    domain_order: str = 'priority'
+    domain_growth_factor: int = 2
+    domain_pin_memory: bool = True
+    quadratic_enabled: bool = True
+    quadratic_iterations: int = 200
+    quadratic_learning_rate: float = 0.01
+    quadratic_backtracks: int = 24
+    quadratic_backtrack_factor: float = 0.5
+    quadratic_pivot_floor: float = 1e-12
+    quadratic_reference_floor: float = 1e-8
+    quadratic_slack_floor: float = 1e-6
+    quadratic_root_slack: float = 10.0
+    sector_dtype: str = 'float64'
+    sector_iterations: int = 10000
+    sector_learning_rate: float = 0.03
+    sector_simplex_floor: float = 1e-6
+    sector_slack_floor: float = 0.001
+    sector_scale_floor: float = 1e-100
+    sector_roundoff: float = 1e-10
+    sector_logit_limit: float = 30.0
+    sector_slack_limit: float = 15.0
+    sector_budget_fraction: float = 0.5
+    fused_feature_chunk: int = 4
+    fused_objective_chunk: int = 8
+    fused_cache_entries: int = 4
+    fused_dtype: str = 'float64'
+    fused_radius_floor: float = 1e-10
+    fused_active_radius: float = 1e-8
+    fused_hermite_roundoff: float = 64.0
+    fused_bernstein_roundoff: float = 2048.0
+    test_seed: int = 17
+    test_tolerance: float = 1e-8
+
+
+    def __post_init__(self) -> None:
+        # Reject invalid iteration budgets, learning rates, and relaxation configuration values.
+        if min(self.compiler_predicate_cache_entries, self.compiler_group_cache_entries, self.literal_enclosure_cache_entries) < 0:
+            raise ValueError('Compilation cache capacities must be nonnegative.')
+        if not self.affine_mix_implementation:
+            raise ValueError('Affine mix implementation must be named.')
+        if not self.intermediate_slope_feature_policy or not 0 <= self.intermediate_slope_feature_sparsity <= 1:
+            raise ValueError('Intermediate slope feature policy requires a name and a sparsity fraction in [0, 1].')
+        if not self.intermediate_slope_policy or self.spatial_slope_threshold < 0:
+            raise ValueError('Intermediate slope policy must be named and its spatial threshold nonnegative.')
+        if self.slope_cache_dtype not in ('preserve', 'float16', 'bfloat16', 'float32', 'float64'):
+            raise ValueError('Unsupported cached slope precision.')
+        if self.sparse_geometry_cache_bytes < 0:
+            raise ValueError('Sparse geometry cache budget must be nonnegative.')
+        if min(self.sparse_convolution_max_bytes, self.sparse_convolution_working_factor) < 1:
+            raise ValueError('Sparse convolution memory limits must be positive.')
+        if any(value is not None and value < 0 for value in (self.search_splits, self.search_depth)):
+            raise ValueError('Optional search budgets must be nonnegative.')
+        if min(self.sector_iterations, self.intermediate_iterations, self.branch_iterations) < 0:
+            raise ValueError('Iteration, split, and depth budgets must be nonnegative.')
+        if self.quadratic_backtracks < 1 or not 0 < self.quadratic_backtrack_factor < 1:
+            raise ValueError("Quadratic backtracking requires positive steps and a contraction in (0, 1).")
+        if self.quadratic_iterations < 0 or self.quadratic_learning_rate <= 0:
+            raise ValueError('Quadratic iterations must be nonnegative and learning rate positive.')
+        if min(self.quadratic_pivot_floor, self.quadratic_reference_floor) <= 0 or not 0 < self.quadratic_slack_floor < 0.5:
+            raise ValueError('Quadratic support floors must preserve positive pivots and slack.')
+        if not self.spatial_intermediate_representation.strip() or self.patch_max_bytes < 1:
+            raise ValueError('Spatial representation requires a registered name and a positive memory cap.')
+        if self.polynomial_terms < 0 or min(self.polynomial_max_coordinates, self.polynomial_objective_chunk) < 1:
+            raise ValueError("Polynomial term budgets must be nonnegative and coordinate budgets positive.")
+        if min(self.domain_initial_capacity, self.split_history_capacity) < 1 or self.domain_growth_factor < 2:
+            raise ValueError('Domain storage requires positive capacity and a growth factor of at least two.')
+        if min(self.search_batch_size, self.branch_candidates, self.branch_probe_batch_multiplier) < 1:
+            raise ValueError('Search batch size must be positive.')
+        if not 0 <= self.diffpoly_fraction <= 1:
+            raise ValueError('DiffPoly fraction must lie in [0, 1].')
+        if not 0 < self.sector_budget_fraction <= 1 or self.sector_learning_rate <= 0:
+            raise ValueError('Sector budget fraction and learning rate must be positive.')
+        if not 0 < self.sector_slack_floor < 0.5 or not 0 < self.sector_simplex_floor < 1:
+            raise ValueError('Sector floors must preserve positive slack and simplex weights.')
+        if self.sector_dtype != 'float64':
+            raise ValueError('Sector factorization requires float64.')
+        if self.slope_iterations < 0 or min(self.intermediate_chunk_size, self.leaf_coefficient_elements) < 1:
+            raise ValueError('Iterations must be nonnegative and chunk size positive.')
+        if min(self.slope_learning_rate, self.branch_learning_rate) <= 0:
+            raise ValueError('Learning rates must be positive.')
+        if not 0 < self.learning_rate_decay <= 1:
+            raise ValueError('Learning-rate decay must lie in (0, 1].')
+        if min(self.fused_feature_chunk, self.fused_objective_chunk, self.fused_cache_entries) < 1:
+            raise ValueError('Fused relaxation chunk and cache sizes must be positive.')
+
+
+DEFAULTS = Settings()

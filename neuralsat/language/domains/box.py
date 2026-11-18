@@ -1,19 +1,23 @@
+from beartype import beartype
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..expression import Expression, constant
+from ..core.expression import Expression, constant
 from ..tensor.reductions import All
 from ..tensor.data import constant_elements
 from ..tensor.shape import broadcast
 
 
+@beartype
 @dataclass(frozen=True, slots=True, eq=False, init=False)
 class Box:
+    # Represent exact lower and upper limits for symbolic membership constraints.
     lower: Expression
     upper: Expression
     shape: tuple[int, ...]
 
     def __init__(self, lower: object, upper: object) -> None:
+        # Convert explicit box endpoints to immutable symbolic values.
         lower, upper = constant(lower), constant(upper)
         if lower.sort != 'Real' or upper.sort != 'Real':
             raise TypeError('Box bounds must be numeric.')
@@ -24,6 +28,7 @@ class Box:
 
     @classmethod
     def from_center(cls, center: object, radius: object) -> 'Box':
+        # Construct box endpoints from an explicit center and radius.
         center, radius = constant(center), constant(radius)
         if radius.operator not in ('constant', 'tensor_constant'):
             raise TypeError('Box.from_center requires a concrete nonnegative radius.')
@@ -33,7 +38,9 @@ class Box:
         return cls(center - radius, center + radius)
 
 
+@beartype
 def In(value: object, domain: Box, *, axis: int | tuple[int, ...] | None = None) -> Expression:
+    # Express membership in a box as explicit lower and upper constraints.
     expression = constant(value)
     if not isinstance(domain, Box):
         raise TypeError('In currently requires a Box domain.')

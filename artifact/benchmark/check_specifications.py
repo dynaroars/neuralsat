@@ -8,6 +8,7 @@ from artifact.support.vnnlib_fingerprint import neuralsat_fingerprint, official_
 
 
 def check_file(path: Path) -> dict:
+    # Compare one imported specification with the official parser's independent structural fingerprint.
     result = {'path': str(path)}
     try:
         reference = vnnlib.parse_query_file(str(path))
@@ -33,6 +34,7 @@ def check_file(path: Path) -> dict:
 
 
 def main() -> None:
+    # Audit selected benchmark specifications against the official parser and print comparison results.
     parser = argparse.ArgumentParser()
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--per-category', type=int, default=3)

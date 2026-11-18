@@ -1,15 +1,18 @@
+from beartype import beartype
 from collections.abc import Iterator
 import struct
 import sys
 
-from ..expression import Expression, constant
+from ..core.expression import Expression, constant
 
 
 FORMATS = {'bool': '?', 'uint8': 'B', 'int8': 'b', 'int16': 'h', 'int32': 'i', 'int64': 'q',
            'float16': 'e', 'float32': 'f', 'float64': 'd', 'bfloat16': 'H'}
 
 
+@beartype
 def constant_elements(expression: Expression) -> Iterator[Expression]:
+    # Decode stored tensor constants as exact scalar expressions.
     if expression.operator == 'constant':
         yield expression
         return

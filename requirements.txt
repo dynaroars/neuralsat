@@ -1,1 +1,4 @@
 vnnlib==1.0.2
+onnx==1.21.0
+beartype==0.22.9
+pyscipopt==6.2.1

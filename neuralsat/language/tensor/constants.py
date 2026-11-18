@@ -1,10 +1,13 @@
+from beartype import beartype
 import sys
 
-from ..expression import Expression, constant
+from ..core.expression import Expression, constant
 from .node import node
 
 
+@beartype
 def tensor_constant(value: object) -> Expression:
+    # Pack concrete tensor values into immutable storage with explicit dtype and shape.
     attributes = {}
     if type(value).__module__.startswith('torch'):
         import torch
@@ -33,7 +36,9 @@ def tensor_constant(value: object) -> Expression:
     return node('tensor_constant', tuple(values), shape, sort=sort, **attributes)
 
 
+@beartype
 def __flatten(value: object) -> tuple[tuple[int, ...], list[Expression]]:
+    # Flatten nested constant values while validating a consistent tensor shape.
     if not isinstance(value, (tuple, list)):
         scalar = constant(value)
         if scalar.shape:

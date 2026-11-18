@@ -1,3 +1,4 @@
 from .constraints import Nearby, SourceToDestination
+from .operation import GlobalRobustness
 
-__all__ = ['Nearby', 'SourceToDestination']
+__all__ = ['GlobalRobustness', 'Nearby', 'SourceToDestination']

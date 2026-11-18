@@ -1,8 +1,11 @@
-from ..expression import Expression
+from beartype import beartype
+from ..core.expression import Expression
 from .node import node
 
 
+@beartype
 def index_expression(value: Expression, index: object) -> Expression:
+    # Validate tensor indices and construct the resulting symbolic selection.
     indices = index if isinstance(index, tuple) else (index,)
     if sum(item is Ellipsis for item in indices) > 1:
         raise IndexError('At most one ellipsis is allowed.')

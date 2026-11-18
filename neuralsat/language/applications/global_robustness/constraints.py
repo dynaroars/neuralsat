@@ -1,10 +1,13 @@
-from ...expression import And, Expression, constant
+from beartype import beartype
+from ...core.expression import And, Expression, constant
 from ...nonlinear.functions import Abs
 from ...tensor.reductions import All, Sum
 from ..classification import Dominates
 
 
+@beartype
 def Nearby(left: object, right: object, epsilon: object, *, norm: str = 'linf') -> Expression:
+    # Express the selected norm constraint between two symbolic inputs.
     left, right, epsilon = constant(left), constant(right), constant(epsilon)
     if left.shape != right.shape:
         raise ValueError('Nearby inputs must have identical shapes.')
@@ -20,8 +23,10 @@ def Nearby(left: object, right: object, epsilon: object, *, norm: str = 'linf') 
     raise ValueError('Supported distances are linf, l1, and l2.')
 
 
+@beartype
 def SourceToDestination(scores: object, nearby_scores: object, *, source: int, destination: int,
                         margin: object = 0, destination_strict: bool = False) -> Expression:
+    # Require source-class dominance at one input and destination-class dominance at the other.
     if type(source) is not int or type(destination) is not int or source == destination:
         raise ValueError('Source and destination must be distinct integer class labels.')
     scores, nearby_scores = constant(scores), constant(nearby_scores)

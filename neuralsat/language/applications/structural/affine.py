@@ -1,9 +1,12 @@
-from ...expression import Expression, constant
+from beartype import beartype
+from ...core.expression import Expression, constant
 from ...tensor.node import node
 
 
+@beartype
 def WarpAffine(image: object, inverse: object, *, output_size: tuple[int, int] | None = None,
                interpolation: str = 'bilinear', padding: str = 'zeros') -> Expression:
+    # Construct a symbolic image warp with explicit interpolation and padding semantics.
     image, inverse = constant(image), constant(inverse)
     if image.sort != 'Real' or len(image.shape) != 4 or min(image.shape[-2:]) == 0:
         raise ValueError('WarpAffine requires an NCHW image with nonempty spatial dimensions.')

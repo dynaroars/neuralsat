@@ -1,17 +1,22 @@
-from ...expression import Expression, constant
+from beartype import beartype
+from ...core.expression import Expression, constant
 from ...nonlinear.functions import Cos, Sin
 from ...tensor.operations import Stack, Where
 from .affine import WarpAffine
 
 
+@beartype
 def Translate(image: object, dx: object, dy: object, *, interpolation: str = 'bilinear', padding: str = 'zeros') -> Expression:
+    # Construct an inverse image-coordinate translation for symbolic warping.
     dx, dy = __scalar(dx), __scalar(dy)
     inverse = Stack(Stack(1, 0, -dx), Stack(0, 1, -dy))
     return WarpAffine(image, inverse, interpolation=interpolation, padding=padding)
 
 
+@beartype
 def Rotate(image: object, angle: object, *, center: tuple[object, object] | None = None,
            interpolation: str = 'bilinear', padding: str = 'zeros') -> Expression:
+    # Construct the inverse coordinate transformation for a symbolic image rotation.
     image, angle = constant(image), __scalar(angle)
     if len(image.shape) != 4:
         raise ValueError('Rotate requires an NCHW image.')
@@ -23,15 +28,21 @@ def Rotate(image: object, angle: object, *, center: tuple[object, object] | None
     return WarpAffine(image, inverse, interpolation=interpolation, padding=padding)
 
 
+@beartype
 def Brightness(image: object, offset: object) -> Expression:
+    # Construct a symbolic additive brightness transformation.
     return constant(image) + offset
 
 
+@beartype
 def Contrast(image: object, factor: object, *, center: object = 0) -> Expression:
+    # Construct a symbolic contrast transformation around its specified reference.
     return (constant(image) - center) * factor + center
 
 
+@beartype
 def Occlude(image: object, *, left: object, top: object, width: object, height: object, fill: object = 0) -> Expression:
+    # Construct a symbolic rectangular occlusion with explicit extent and replacement value.
     image = constant(image)
     if len(image.shape) != 4:
         raise ValueError('Occlude requires an NCHW image.')
@@ -42,7 +53,9 @@ def Occlude(image: object, *, left: object, top: object, width: object, height: 
     return Where(inside, fill, image)
 
 
+@beartype
 def __scalar(value: object) -> Expression:
+    # Require a scalar symbolic transformation parameter.
     expression = constant(value)
     if expression.shape or expression.sort != 'Real':
         raise TypeError('Transformation parameters must be numeric scalars.')

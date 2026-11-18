@@ -2,10 +2,12 @@ from hashlib import sha256
 
 
 def digest(label: object, children: tuple[str, ...] = ()) -> str:
+    # Hash canonical structural records for comparison without serializing result files.
     return sha256(repr((label, children)).encode()).hexdigest()
 
 
 def official_fingerprint(root: object) -> str:
+    # Fingerprint the official parser tree while retaining declarations and literal metadata.
     operators = {'Plus': '+', 'Multiply': '*', 'Minus': '-', 'Negate': '-',
                  'LessThan': '<', 'LessEqual': '<=', 'GreaterThan': '>', 'GreaterEqual': '>=',
                  'Equal': '=', 'And': 'and', 'Or': 'or', 'NotEqual': '!='}
@@ -39,6 +41,7 @@ def official_fingerprint(root: object) -> str:
 
 
 def neuralsat_fingerprint(root: object) -> str:
+    # Fingerprint the adapted expression tree using the same structural conventions.
     pending, results = [(root, False)], {}
     while pending:
         node, ready = pending.pop()
