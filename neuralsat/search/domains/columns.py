@@ -10,8 +10,14 @@ def layout(key):
         return history[key[0]]
     if key[:2] == ('cache', 'beta'):
         return -1, 0
+    if key[:2] == ('cache', 'certified'):
+        return None, -torch.inf
+    if key[:2] == ('cache', 'mining'):
+        field = key[3].split('/')[-1]
+        axis = -1 if field in ('node', 'coordinate', 'coefficient') else None
+        return axis, {'node': -1, 'certificate': torch.inf}.get(field, 0)
     if key[:2] == ('cache', 'split'):
-        return 1, {'node': -1, 'coordinate': 0, 'point': 0, 'sign': 0}[key[2]]
+        return 1, {'node': -1, 'coordinate': 0, 'point': 0, 'sign': 0, 'score': 0}[key[2]]
     return None, 0
 
 

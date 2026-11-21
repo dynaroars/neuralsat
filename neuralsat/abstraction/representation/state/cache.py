@@ -11,6 +11,7 @@ from ..wedges.state import dense, detach
 class BoundCache:
     # Retain intermediate intervals and objective-specific relaxation parameters across branches.
     tensors: dict = field(default_factory=dict)
+    resources: dict = field(default_factory=dict)
 
     def interval(self, name, value):
         # Intersect a newly computed interval with the inherited parent enclosure.
@@ -41,12 +42,13 @@ class BoundCache:
         if marker not in self.tensors:
             return None
         return BoundState(**{field: {key[2]: value for key, value in self.tensors.items()
-                                    if key[:2] == (field, objective)} for field in ('slope', 'beta', 'slope_present')})
+                                    if key[:2] == (field, objective)} for field in ('slope', 'beta', 'slope_present', 'mining')})
 
     def retain(self, objective, optimized, wedges=False, scale=None):
         # Save the best slopes and multipliers together with optional dense branching wedges.
         self.tensors['optimized', objective] = optimized.result.lower.new_ones((optimized.result.lower.shape[0], 1))
-        for field in ('slope', 'beta'):
+        self.tensors['certified', objective] = optimized.lower.detach()
+        for field in ('slope', 'beta', 'mining'):
             for name, value in getattr(optimized.state, field).items():
                 self.tensors[field, objective, name] = value.detach()
                 if field == 'slope':

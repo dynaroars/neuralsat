@@ -26,7 +26,9 @@ class DomainBatch:
         for name, value in inputs.items():
             tensors['input_lower', name], tensors['input_upper', name] = value.lower, value.upper
         tensors.update({('cache', *key): value for key, value in cache.tensors.items()})
-        return cls(tensors)
+        result = cls(tensors)
+        result.retain(cache, update_inputs=settings.clipping != 'disabled')
+        return result
 
     @property
     def inputs(self):
@@ -39,8 +41,12 @@ class DomainBatch:
         # Expose cached abstraction data using the same verification-batch ordering.
         return BoundCache({key[1:]: value for key, value in self.tensors.items() if key[0] == 'cache'})
 
-    def retain(self, cache):
-        # Replace abstraction cache entries after bounding the selected child batch.
+    def retain(self, cache, update_inputs=False):
+        # Retain abstraction state and tightened input boxes with identical batch ordering.
+        if update_inputs:
+            for name, value in self.inputs.items():
+                self.tensors['input_lower', name] = cache.tensors.get(('lower', name), value.lower).detach()
+                self.tensors['input_upper', name] = cache.tensors.get(('upper', name), value.upper).detach()
         self.tensors.update({('cache', *key): value.detach() for key, value in cache.tensors.items()})
 
     def select(self, indices):

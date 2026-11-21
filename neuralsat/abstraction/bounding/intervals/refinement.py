@@ -13,6 +13,7 @@ from ...representation.wedges.identity import coordinate_objective
 from ..providers.selection import requests, shareable
 from ...constraints.domains.box import BoxDomain
 from ....common.budget import Budget
+from ..clipping.capture import begin as capture_root
 
 
 @beartype
@@ -20,8 +21,13 @@ def refine(graph: Graph, inputs: dict[str, Bounds], settings: Settings = DEFAULT
            domain: BoxDomain | None = None, budget: Budget | None = None, constraints: tuple = (),
            cache: BoundCache | None = None) -> dict[str, Bounds]:
     # Tighten requested preactivations before propagating their consumer intervals.
-    constraints = tuple(value for value in constraints if getattr(value, "scope", None) is None)
     cache = BoundCache() if cache is None else cache
+    capture = capture_root(graph, inputs, cache, settings, constraints, domain)
+    constraints = tuple(value for value in constraints if getattr(value, "scope", None) is None)
+    if settings.mining_intermediate:
+        from ...constraints.hidden.region import from_cache
+        inherited = propagate(graph, inputs, cache)
+        constraints += from_cache(graph, inherited, cache)
     if ('refined',) in cache.tensors and not settings.refine_children:
         values = interval_policies.resolve(settings.child_interval_policy).intervals(graph, inputs, cache)
         cache.retain_intervals(values)
@@ -33,6 +39,8 @@ def refine(graph: Graph, inputs: dict[str, Bounds], settings: Settings = DEFAULT
               and all(torch.equal(value.lower, value.lower[:1].expand_as(value.lower))
                       and torch.equal(value.upper, value.upper[:1].expand_as(value.upper)) for value in values.values()))
     batch = next(iter(inputs.values())).lower.shape[0]
+    if capture is not None:
+        capture.shared = shared
     working = cache
     if shared:
         values = {name: Bounds(value.lower[:1], value.upper[:1]) for name, value in values.items()}
@@ -45,7 +53,7 @@ def refine(graph: Graph, inputs: dict[str, Bounds], settings: Settings = DEFAULT
         for name in node.operator.refinement_inputs(node.parents):
             if name in refined:
                 continue
-            values[name] = __tighten(graph, values, name, positions[name], settings, domain, budget, constraints, working)
+            values[name] = __tighten(graph, values, name, positions[name], settings, domain, budget, constraints, working, capture)
             refined.add(name)
         values[node.name] = working.interval(node.name, node.operator.interval(*(values[name] for name in node.parents)))
     if shared:
@@ -55,11 +63,13 @@ def refine(graph: Graph, inputs: dict[str, Bounds], settings: Settings = DEFAULT
     cache.retain_intervals(values)
     prototype = next(iter(inputs.values())).lower
     cache.tensors['refined',] = torch.ones(prototype.shape[0], device=prototype.device, dtype=torch.bool)
+    if capture is not None:
+        capture.finish(values)
     return values
 
 
 @beartype
-def __tighten(graph: Graph, values: dict[str, Bounds], name: str, positions: torch.Tensor, settings: Settings, domain, budget, constraints, cache) -> Bounds:
+def __tighten(graph: Graph, values: dict[str, Bounds], name: str, positions: torch.Tensor, settings: Settings, domain, budget, constraints, cache, capture=None) -> Bounds:
     # Tighten interval endpoints with chunked positive and negative identity objectives.
     chunk_size = settings.intermediate_chunk_size
     reference = values[name]
@@ -72,17 +82,20 @@ def __tighten(graph: Graph, values: dict[str, Bounds], name: str, positions: tor
         count = selected.numel()
         # Bound positive and negative identity rows together to recover both endpoints.
         joint = coordinate_objective(reference, selected, settings)
-        configured = replace(settings, slope_iterations=settings.intermediate_iterations)
+        configured = replace(settings, slope_iterations=settings.intermediate_iterations, hidden_mining='disabled')
         objective = ('intermediate', name, tuple(selected.tolist()))
         warm = cache.state(objective)
         if settings.intermediate_iterations == 0 and not settings.refine_children and warm is None and not constraints:
-            result = initial_bound(graph, values, {name: joint}, configured, domain).lower
+            certificate = initial_bound(graph, values, {name: joint}, configured, domain)
+            if capture is not None:
+                capture.publish(name, selected, certificate)
+            result = certificate.lower
         else:
             optimized = optimize(graph, values, {name: joint}, constraints, settings=configured, domain=domain,
                                  budget=budget, warm_state=warm)
             if settings.refine_children:
                 cache.retain(objective, optimized)
-            result = optimized.result.lower
+            result = optimized.lower
         low, high = result[:, :count], -result[:, count:]
         # Intersect refined endpoints with the existing interval.
         lower[:, selected] = torch.maximum(lower[:, selected], low)

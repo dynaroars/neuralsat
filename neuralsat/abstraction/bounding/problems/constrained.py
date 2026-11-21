@@ -18,6 +18,7 @@ from ...representation.wedges.identity import dense_identity
 from ...constraints.domains.box import BoxDomain
 from ....common.budget import Budget
 from .target import UpperTarget
+from ..clipping.prepare import prepare as clip
 
 
 @beartype
@@ -56,17 +57,18 @@ class ConstrainedBound:
         # Optimize a constrained output bound and intersect it with its interval ceiling.
         cache = BoundCache() if cache is None else cache
         constraints = self.constraints + split_constraints(self.graph, self.inputs, cache, settings)
-        values, objectives = replace(self, constraints=constraints).prepare(settings, budget, cache)
+        inputs, domain = clip(self.graph, self.inputs, cache, settings, constraints, self.domain, budget)
+        values, objectives = replace(self, inputs=inputs, domain=domain, constraints=constraints).prepare(settings, budget, cache)
         warm_state = cache.state(('output', self.output)) if warm_state is None else warm_state
         optimized = optimize(self.graph, values, objectives, constraints, settings=settings, warm_state=warm_state,
-                             domain=self.domain, budget=budget, joint_inputs=self.inputs,
+                             domain=domain, budget=budget, joint_inputs=inputs,
                              stop=None if target is None else UpperTarget(target, self.floor))
         cache.retain(('output', self.output), optimized, wedges=True)
         cache.retain_intervals(values)
         shape = values[self.output].upper.shape
         ceiling = values[self.output].upper
         # Intersect optimized and interval bounds before applying the quantity's floor.
-        upper = torch.minimum(-optimized.result.lower.reshape(shape), ceiling).clamp(min=self.floor)
+        upper = torch.minimum(-optimized.lower.reshape(shape), ceiling).clamp(min=self.floor)
         history = tuple(torch.minimum(-value.reshape(shape), ceiling).clamp(min=self.floor) for value in optimized.history)
         return ConstrainedResult(upper, history, optimized)
 

@@ -23,5 +23,29 @@ class LIFO:
         return candidates[newest]
 
 
+@beartype
+class FIFO:
+    # Select the oldest eligible domains independently of their physical storage positions.
+    def select(self, storage, candidates, count, task):
+        # Preserve insertion order after compaction moves surviving domains into vacant rows.
+        oldest = storage.order[candidates].topk(count, largest=False).indices
+        return candidates[oldest]
+
+
+@beartype
+class Shallow:
+    # Explore shallow near-verified domains first to obtain diverse short conflict clauses.
+    def select(self, storage, candidates, count, task):
+        # Sort by depth and then by the inverse of ordinary worst-domain priority.
+        priority = task.priority(storage.values(('bound',))[candidates])
+        order = priority.argsort(stable=True)
+        depths = storage.values(('depth',))[candidates][order]
+        order = order[depths.argsort(stable=True)]
+        return candidates[order[:count]]
+
+
 schedulers.register('priority')(Priority())
 schedulers.register('lifo')(LIFO())
+schedulers.register('shallow')(Shallow())
+
+schedulers.register('fifo')(FIFO())

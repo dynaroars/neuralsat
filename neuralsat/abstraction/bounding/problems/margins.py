@@ -3,6 +3,7 @@ from beartype import beartype
 import torch
 from ..intervals.bounds import Bounds
 from ...constraints.affine.predicates import PredicateConstraint
+from ...constraints.affine.base import Constraint
 from ...constraints.affine.score import PredicateScore
 from ..propagation.probe import fixed
 from ..intervals.policies import policies as probe_intervals
@@ -13,6 +14,7 @@ from ...constraints.affine.splits import constraints as split_constraints
 from ..intervals.support import terms as support_terms
 from .margin_witness import satisfies
 from .predicate_target import PredicateTarget
+from ..clipping.prepare import prepare as clip
 
 
 @beartype
@@ -24,16 +26,21 @@ class MarginProblem:
     cases: tuple
     domain: object
 
-    def witness(self, inputs, cache=None):
+    def witness(self, inputs, cache=None, indices=None):
         # Return a point only when its original case and exact input boundaries are all satisfied.
+        if indices is not None:
+            inputs = {name: value.select(indices) for name, value in inputs.items()}
         point = {name: value.lower+(value.upper-value.lower)/2 for name, value in inputs.items()}
         values = propagate(self.graph, {name: Bounds(value, value) for name, value in point.items()})
-        identities = cache.tensors['case_id',].tolist()
+        identities = cache.tensors['case_id',]
+        identities = (identities if indices is None else identities[indices]).tolist()
         host = {name: value.detach().cpu() for name, value in point.items()}
+        endpoints = {name: Bounds.from_validated(values[name].lower.detach().cpu(), values[name].upper.detach().cpu())
+                     for name in set(self.names.values())}
         for index, identity in enumerate(identities):
             case = self.cases[identity]
             assignment = {name: value[index] for name, value in host.items()}
-            if satisfies(case, self.names, values, index) and all(check.check(assignment) for check in case.checks):
+            if satisfies(case, self.names, endpoints, index) and all(check.check(assignment) for check in case.checks):
                 return {name: point[name][index].detach().clone() for name in case.inputs}
         return None
 
@@ -41,7 +48,17 @@ class MarginProblem:
         # Bound all active specification margins in one CROWN optimization with inherited split state.
         constraints = split_constraints(self.graph, inputs, cache, settings)
         objectives = {name: cache.tensors['coefficient', name] for name in self.names.values()}
-        values = refine(self.graph, inputs, settings, budget=budget, cache=cache, constraints=constraints, domain=self.domain)
+        clipping_constraints = constraints
+        if settings.clipping != 'disabled' and settings.clipping_outputs and objectives:
+            initial = propagate(self.graph, inputs)
+            offset = cache.tensors['row_bias',]+self.correction(initial, cache)
+            active = cache.tensors['row_active',]
+            coefficients = {name: value*active.reshape(*active.shape, *((1,)*(value.ndim-2)))
+                            for name, value in objectives.items()}
+            clipping_constraints += (Constraint('__clip_predicates', coefficients, -torch.where(active, offset, 0.)),)
+            cache.tensors['clip_cover',] = offset.new_zeros(offset.shape[0])
+        inputs, domain = clip(self.graph, inputs, cache, settings, clipping_constraints, self.domain, budget)
+        values = refine(self.graph, inputs, settings, budget=budget, cache=cache, constraints=constraints, domain=domain)
         correction = self.correction(values, cache)
         active = cache.tensors['row_active',]
         offset = cache.tensors['row_bias',]+correction
@@ -52,9 +69,9 @@ class MarginProblem:
         target = PredicateTarget(active, cache.tensors['row_strict',], margins)
         if objectives:
             optimized = optimize(self.graph, values, objectives, constraints, warm_state=cache.state(('verification',)),
-                                 settings=settings, budget=budget, active=target.active, stop=target, domain=self.domain, score=score, joint_inputs=inputs)
+                                 settings=settings, budget=budget, active=target.active, stop=target, domain=domain, score=score, joint_inputs=inputs)
             cache.retain(('verification',), optimized, wedges=True, scale=score.denominator(optimized.state))
-            margins = torch.maximum(margins, score(optimized.result.lower, optimized.state))
+            margins = torch.maximum(margins, optimized.lower)
         excluded = ((margins > 0) | ((margins >= 0) & cache.tensors['row_strict',])) & active
         possible = ~excluded.any(1)
         identities = cache.tensors['case_id',]

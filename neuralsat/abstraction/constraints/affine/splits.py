@@ -1,6 +1,7 @@
 from beartype import beartype
 import torch
 from ...bounding.intervals.propagation import propagate
+from .split_strategies import strategies
 
 
 @beartype
@@ -14,6 +15,8 @@ class SplitConstraint:
         self.shapes = shapes
         self.tensors = tensors
         self.rhs = tensors['point'] * tensors['sign']
+        slots = torch.arange(self.rhs.shape[1], device=self.rhs.device).expand_as(self.rhs)
+        self.history_slots = torch.where(tensors['sign'] != 0, slots, -1)
 
     def terms(self, multiplier):
         # Scatter each split multiplier onto its selected neuron without forming dense identities.
@@ -34,6 +37,7 @@ class SplitConstraint:
 @beartype
 def constraints(graph, inputs, cache, settings):
     # Initialize fixed-width histories and expose their inequality through the shared beta optimizer.
+    cache.resources = cache.resources | {'split_support': {}}
     names = tuple(dict.fromkeys(name for node in graph.nodes for name in node.operator.branch_inputs(node.parents)))
     if not names or settings.search_depth == 0:
         return ()
@@ -46,7 +50,10 @@ def constraints(graph, inputs, cache, settings):
     tensors = {key[1]: value[:, :slots] for key, value in cache.tensors.items() if key[0] == 'split'}
     active = tensors['node'][tensors['sign'] != 0].unique().tolist()
     shapes = {names[index]: cache.tensors['lower', names[index]].shape[1:] for index in active}
-    return (SplitConstraint(names, shapes, tensors),)
+    ordinary = SplitConstraint(names, shapes, tensors)
+    result = strategies.resolve(settings.split_constraint_strategy)(graph, names, tensors, cache, ordinary)
+    cache.resources['split_support'] = {constraint.name: constraint.history_slots for constraint in result}
+    return result
 
 
 
@@ -60,3 +67,4 @@ def initialize(inputs, cache, settings):
     cache.tensors['split', 'coordinate'] = torch.zeros(shape, device=prototype.device, dtype=torch.long)
     cache.tensors['split', 'point'] = prototype.new_zeros(shape)
     cache.tensors['split', 'sign'] = prototype.new_zeros(shape)
+    cache.tensors['split', 'score'] = prototype.new_zeros(shape)

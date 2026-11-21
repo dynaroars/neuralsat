@@ -21,13 +21,19 @@ class OptimizedBound:
     result: BoundResult
     state: BoundState
     history: tuple[torch.Tensor, ...]
+    certified: torch.Tensor | None = None
+
+    @property
+    def lower(self):
+        # Report the whole-domain score separately from a possibly restricted affine certificate.
+        return self.result.lower if self.certified is None else self.certified
 
 
 @beartype
 def optimize(graph, bounds, objectives, constraints=(), *, warm_state: BoundState | None = None,
              settings: Settings = DEFAULTS, domain: BoxDomain | None = None,
              budget: Budget | None = None, stop=None, active: torch.Tensor | Callable | None = None, score=identity,
-             joint_inputs: dict | None = None) -> OptimizedBound:
+             joint_inputs: dict | None = None, replays: tuple[BoundState, ...] = ()) -> OptimizedBound:
     # Keep only ancestors that contribute to an objective or constraint.
     required = set(objectives)
     for constraint in constraints:
@@ -43,6 +49,12 @@ def optimize(graph, bounds, objectives, constraints=(), *, warm_state: BoundStat
     if warm_state is not None:
         restore_parameters(state.slope, warm_state.slope, present=warm_state.slope_present)
         restore_parameters(state.beta, warm_state.beta, resize=True)
+    candidates = [initial] if warm_state is not None else []
+    for replay in replays:
+        candidate = initial.detached()
+        restore_parameters(candidate.slope, replay.slope, present=replay.slope_present)
+        restore_parameters(candidate.beta, replay.beta, resize=True)
+        candidates.append(candidate)
     provider = FixedBounds(bounds)
     if joint_inputs is not None and warm_state is None and settings.optimize_intermediate:
         provider = JointBounds(graph, bounds, joint_inputs, settings, domain, budget)
@@ -56,14 +68,15 @@ def optimize(graph, bounds, objectives, constraints=(), *, warm_state: BoundStat
     with torch.no_grad():
         best_result = detached(backward(graph, bounds, objectives, state, constraints, domain=domain))
         best_lower = score(best_result.lower, state).detach()
-        if warm_state is not None:
-            fresh_result = backward(graph, bounds, objectives, initial, constraints, domain=domain)
-            fresh = score(fresh_result.lower, initial).detach()
+        for candidate in candidates:
+            fresh_result = backward(graph, bounds, objectives, candidate, constraints, domain=domain)
+            fresh = score(fresh_result.lower, candidate).detach()
             improved = fresh > best_lower
             best_result = retained(fresh_result, best_result, improved)
-            __retain(best.slope, initial.slope, improved)
-            __retain(best.beta, initial.beta, improved)
+            __retain(best.slope, candidate.slope, improved)
+            __retain(best.beta, candidate.beta, improved)
             best_lower = torch.maximum(best_lower, fresh)
+        if warm_state is not None:
             start_policies.resolve(settings.optimization_start)(state, best)
     if not parameters or not iterations:
         with torch.no_grad():
@@ -75,8 +88,12 @@ def optimize(graph, bounds, objectives, constraints=(), *, warm_state: BoundStat
                 best_result = retained(refined, best_result, improved)
                 best_lower = torch.maximum(best_lower, refined_lower)
         provider.publish()
-        return OptimizedBound(best_result, best, (best_lower,))
-    optimizer = torch.optim.Adam(parameters, lr=rate)
+        return OptimizedBound(best_result, best, (best_lower,), best_lower)
+    multiplier_rate = rate if settings.multiplier_learning_rate is None else settings.multiplier_learning_rate
+    optimizer = torch.optim.Adam([
+        {'params': list(state.slope.values())+provider.parameters, 'lr': rate},
+        {'params': list(state.beta.values()), 'lr': multiplier_rate},
+    ])
     for iteration in range(iterations):
         if stop is not None and stop(best_lower):
             break
@@ -111,7 +128,7 @@ def optimize(graph, bounds, objectives, constraints=(), *, warm_state: BoundStat
         for group in optimizer.param_groups:
             group['lr'] *= settings.learning_rate_decay
     provider.publish()
-    return OptimizedBound(best_result, best, tuple(history))
+    return OptimizedBound(best_result, best, tuple(history), best_lower)
 
 
 @beartype

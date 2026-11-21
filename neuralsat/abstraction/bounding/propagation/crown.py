@@ -8,6 +8,7 @@ from ...representation.state.relaxation import BoundState
 from ...representation.wedges.protocol import Wedge
 from ...representation.wedges.dispatch import propagate, concretize
 from ...constraints.domains.box import BoxDomain
+from ...constraints.hidden.indicator import accumulate, propagate as propagate_indicator
 
 
 @beartype
@@ -37,13 +38,14 @@ def backward(graph: Graph, bounds: dict[str, Bounds], objectives: dict[str, Wedg
             raise ValueError('Objective dimensions must match their graph node.')
     # Accumulate affine objective coefficients from all downstream graph paths.
     pending = dict(objectives)
+    indicators = {}
     prototype = next(iter(objectives.values()))
     intercept = prototype.new_zeros(prototype.shape[:2])
     # Add nonnegative multiples of feasible nonpositive constraints to obtain a lower bound.
     for constraint in constraints:
         terms, bias = constraint.terms(state.beta[constraint.name].clamp(min=0))
         for name, value in terms.items():
-            pending[name] = pending.get(name, 0) + value
+            accumulate(value, name, pending, indicators)
         intercept = intercept + bias
     wedges = {}
     for node in reversed(graph.nodes):
@@ -51,7 +53,11 @@ def backward(graph: Graph, bounds: dict[str, Bounds], objectives: dict[str, Wedg
             continue
         wedge = pending.pop(node.name)
         wedges[node.name] = wedge
-        parents, bias = propagate(wedge, node.operator, tuple(bounds[name] for name in node.parents), state.slope.get(node.name))
+        inputs = tuple(bounds[name] for name in node.parents)
+        if node.name in indicators:
+            parents, bias = propagate_indicator(node.operator, wedge, inputs, state.slope.get(node.name), indicators[node.name])
+        else:
+            parents, bias = propagate(wedge, node.operator, inputs, state.slope.get(node.name))
         intercept = intercept + bias
         for name, value in zip(node.parents, parents, strict=True):
             if value is None:

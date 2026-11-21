@@ -3,7 +3,8 @@ import torch
 from ..intervals.bounds import Bounds
 from ...constraints.domains.box import BoxDomain
 from .objective import IntermediateObjective
-from .selection import requests, shareable
+from .selection import requests
+from .sharing import identical, intersect
 from .slopes import policies as slope_policies
 
 
@@ -15,10 +16,10 @@ class JointBounds:
         self.graph, self.bounds, self.budget = graph, bounds, budget
         self.batch = next(iter(inputs.values())).lower.shape[0]
         self.domain = BoxDomain() if domain is None else domain
-        self.shared = (settings.joint_share_identical and self.batch > 1 and shareable(self.domain)
-                       and all(torch.equal(value.lower, value.lower[:1].expand_as(value.lower))
-                               and torch.equal(value.upper, value.upper[:1].expand_as(value.upper))
-                               for value in bounds.values()))
+        equivalent = ((settings.joint_share_identical or settings.joint_publish_identical)
+                      and identical(inputs, self.domain) and identical(bounds, self.domain))
+        self.shared = settings.joint_share_identical and equivalent
+        self.publish_shared = settings.joint_publish_identical and equivalent and not self.shared
         count = 1 if self.shared else self.batch
         self.retained = {name: Bounds.from_validated(value.lower[:count].detach(), value.upper[:count].detach())
                          for name, value in bounds.items()}
@@ -92,6 +93,7 @@ class JointBounds:
 
     def publish(self):
         # Transfer accumulated valid intervals back to the caller for inherited child bounds.
+        retained = intersect(self.retained) if self.publish_shared else self.retained
         self.bounds.update({name: Bounds.from_validated(value.lower.expand(self.batch, *value.lower.shape[1:]).detach(),
                                          value.upper.expand(self.batch, *value.upper.shape[1:]).detach())
-                            for name, value in self.retained.items()})
+                            for name, value in retained.items()})

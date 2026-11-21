@@ -50,6 +50,28 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(result.splits, 1)
         torch.testing.assert_close(result.upperbound, self.root.upper)
 
+    def test_small_batches_expand_complete_partitions_within_limits(self):
+        # Enumerate all sign pairs and honor split and depth limits before bounding the children.
+        settings = replace(self.settings, branch_min_batch_ratio=.1, search_batch_size=32,
+                           search_splits=None)
+        self.task.settings = settings
+        result = FSB().split(self.task.root, self.task)
+        self.assertEqual(result.count, 3)
+        self.assertEqual(result.children.tensors['depth',].tolist(), [2]*4)
+        history = result.children.cache.tensors
+        signs = {tuple(row) for row in history['split', 'sign'][:, :2].tolist()}
+        self.assertEqual(signs, {(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)})
+        coordinates = history['split', 'coordinate'][:, :2]
+        self.assertTrue(bool((coordinates[:, 0] != coordinates[:, 1]).all()))
+        self.task.evaluate(result.children)
+        torch.testing.assert_close(result.children.tensors['bound',].amax(0), self.root.upper[0])
+        self.assertEqual(FSB(0).split(self.task.root, self.task).count, 1)
+        for limited in (replace(settings, search_depth=1), replace(settings, search_splits=2)):
+            self.task.settings = limited
+            result = FSB().split(self.task.root, self.task)
+            self.assertEqual(result.count, 1)
+            self.assertEqual(result.children.tensors['depth',].tolist(), [1, 1])
+
     def test_split_beta_improves_a_different_output_path(self):
         # Enforce x+1 >= 0 through beta even when the objective -x bypasses the split activation.
         from neuralsat.abstraction.representation.graph.structure import Graph, Node

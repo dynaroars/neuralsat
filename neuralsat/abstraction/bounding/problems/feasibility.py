@@ -9,6 +9,7 @@ from ..intervals.propagation import propagate
 from ..intervals.refinement import refine
 from ..optimization.optimizer import optimize
 from ...representation.wedges.identity import dense_identity
+from ..clipping.prepare import prepare as clip
 
 
 @beartype
@@ -21,8 +22,10 @@ class FeasibilityBound:
     domain: object
     input_checks: tuple = ()
 
-    def witness(self, inputs, cache=None):
+    def witness(self, inputs, cache=None, indices=None):
         # Return the first midpoint assignment satisfying every graph predicate under point-input propagation.
+        if indices is not None:
+            inputs = {name: value.select(indices) for name, value in inputs.items()}
         point = {name: (value.lower+value.upper)/2 for name, value in inputs.items()}
         values = propagate(self.graph, {name: Bounds(value, value) for name, value in point.items()})
         valid, _ = self.truth(values)
@@ -54,8 +57,13 @@ class FeasibilityBound:
         # Refine all predicate residuals in chunks under the case's shared constraints.
         cache = BoundCache() if cache is None else cache
         constraints = tuple(condition.repeat(next(iter(inputs.values())).lower.shape[0]) for condition in self.constraints)
-        constraints += split_constraints(self.graph, inputs, cache, settings)
-        values = refine(self.graph, inputs, settings, domain=self.domain, budget=budget, constraints=constraints, cache=cache)
+        splits = split_constraints(self.graph, inputs, cache, settings)
+        constraints += splits
+        clipping_constraints = constraints if settings.clipping_outputs else splits
+        inputs, domain = clip(self.graph, inputs, cache, settings, clipping_constraints, self.domain, budget)
+        if settings.clipping != 'disabled' and settings.clipping_outputs and self.constraints:
+            cache.tensors['clip_cover',] = next(iter(inputs.values())).lower.new_zeros(next(iter(inputs.values())).lower.shape[0])
+        values = refine(self.graph, inputs, settings, domain=domain, budget=budget, constraints=constraints, cache=cache)
         empty = torch.zeros(next(iter(inputs.values())).lower.shape[0], device=settings.device, dtype=torch.bool)
         for node, _ in self.predicates:
             reference = values[node]
@@ -68,9 +76,9 @@ class FeasibilityBound:
                 objective = dense_identity(reference, start, count)
                 key = ('predicate', node, start)
                 optimized = optimize(self.graph, values, {node: objective}, constraints,
-                                     settings=settings, domain=self.domain, budget=budget, warm_state=cache.state(key))
+                                     settings=settings, domain=domain, budget=budget, warm_state=cache.state(key))
                 cache.retain(key, optimized, wedges=True)
-                result = optimized.result.lower
+                result = optimized.lower
                 low[:, start:start+count] = torch.maximum(low[:, start:start+count], result[:, :count])
                 high[:, start:start+count] = torch.minimum(high[:, start:start+count], -result[:, count:])
             # Contradictory residual intervals directly prove that the case has no feasible point.

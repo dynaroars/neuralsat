@@ -27,7 +27,7 @@ class BatchLift(Operator):
     def project_slope(self, slope: torch.Tensor) -> None:
         # Project parameters in the wrapped operator's layout before restoring both batch axes.
         batch, _, size = slope.shape[:3]
-        value = merge(slope)
+        value = merge(slope).clone()
         self.operator.project_slope(value)
         slope.copy_(restore(value, batch, size))
 

@@ -17,6 +17,17 @@ def optimize(graph, bounds, objectives, constraints=(), *, warm_state: BoundStat
              joint_inputs: dict | None = None) -> OptimizedBound:
     # Apply task-local settings throughout bound optimization, gradients, and checkpoint recomputation.
     with scope(settings):
-        return __optimize(graph, bounds, objectives, constraints, warm_state=warm_state,
+        from ..mining.context import Context
+        from ..mining.preparation import preparations
+        from ..mining.policy import policies
+        context = Context(graph, bounds, objectives, tuple(constraints), settings, domain, budget, score, stop)
+        prepared, scored, replays = preparations.resolve(settings.hidden_mining)(context, warm_state)
+        result = __optimize(graph, bounds, objectives, prepared, warm_state=warm_state,
                           settings=settings, domain=domain, budget=budget, stop=stop, active=active,
-                          score=score, joint_inputs=joint_inputs)
+                          score=scored, joint_inputs=joint_inputs, replays=replays)
+        if warm_state is not None:
+            result.state.mining = dict(warm_state.mining)
+        iterations = settings.slope_iterations if warm_state is None else settings.branch_iterations
+        if not iterations or (stop is not None and stop(result.lower)):
+            return result
+        return policies.resolve(settings.hidden_mining)(context, result, warm_state)

@@ -2,12 +2,19 @@ from beartype import beartype
 import torch
 from .domains.storage import DomainStorage
 from .domains.scheduling import schedulers
+from .exploration import strategies
 
 
 @beartype
 def run(task, policy, settings, budget, splits=0):
+    # Apply the configured frontier preparation around the same batched branch-and-bound engine.
+    return strategies.resolve(settings.exploration)(task, policy, settings, budget, splits, __run)
+
+
+@beartype
+def __run(task, policy, settings, budget, splits=0, storage=None):
     # Run one batched branch-and-bound loop with task-provided bounds, pruning, and stopping rules.
-    storage = DomainStorage(task.prune(task.root), settings)
+    storage = DomainStorage(task.prune(task.root), settings) if storage is None else storage
     scheduler = schedulers.resolve(settings.domain_order)
     reason = task.stop(storage)
     while reason is None:
@@ -28,6 +35,7 @@ def run(task, policy, settings, budget, splits=0):
         count = min(settings.search_batch_size, remaining, candidates.numel())
         chosen = scheduler.select(storage, candidates, count, task)
         parents = storage.select(chosen)
+        task.remaining_splits = None if settings.search_splits is None else settings.search_splits-splits
         branch = policy.split(parents, task)
         if budget.expired:
             reason = 'timeout'
@@ -41,6 +49,6 @@ def run(task, policy, settings, budget, splits=0):
             task.evaluate(children)
         children = task.prune(children)
         storage.replace(chosen[branched.cpu()], children)
-        splits += int(branched.sum())
+        splits += branch.count
         reason = task.stop(storage)
     return task.result(storage, reason, splits)

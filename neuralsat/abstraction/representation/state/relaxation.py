@@ -11,19 +11,22 @@ class BoundState:
     slope: dict[str, torch.Tensor | SlopeView] = field(default_factory=dict)
     beta: dict[str, torch.Tensor] = field(default_factory=dict)
     slope_present: dict[str, torch.Tensor] = field(default_factory=dict)
+    mining: dict[str, torch.Tensor] = field(default_factory=dict)
 
     def select(self, indices: torch.Tensor) -> 'BoundState':
         # Duplicate or reorder parent parameters for the selected child batch.
         # For example, indices [2, 2, 0, 0] create two children each from parents 2 and 0.
         return BoundState({name: value.index_select(0, indices).detach().clone() for name, value in self.slope.items()},
                           {name: value.index_select(0, indices).detach().clone() for name, value in self.beta.items()},
-                          {name: value.index_select(0, indices).detach().clone() for name, value in self.slope_present.items()})
+                          {name: value.index_select(0, indices).detach().clone() for name, value in self.slope_present.items()},
+                          {name: value.index_select(0, indices).detach().clone() for name, value in self.mining.items()})
 
     def detached(self) -> 'BoundState':
         # Clone the retained parameter state without autograd history.
         return BoundState({name: value.detach().clone() for name, value in self.slope.items()},
                           {name: value.detach().clone() for name, value in self.beta.items()},
-                          {name: value.detach().clone() for name, value in self.slope_present.items()})
+                          {name: value.detach().clone() for name, value in self.slope_present.items()},
+                          {name: value.detach().clone() for name, value in self.mining.items()})
 
 
 @beartype

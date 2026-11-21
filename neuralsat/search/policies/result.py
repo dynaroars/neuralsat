@@ -11,3 +11,9 @@ class BranchResult:
     children: DomainBatch
     branched: torch.Tensor
     evaluated: bool = False
+    splits: int | None = None
+
+    @property
+    def count(self):
+        # Count committed internal partitions when one policy expands several complete split levels.
+        return int(self.branched.sum()) if self.splits is None else self.splits

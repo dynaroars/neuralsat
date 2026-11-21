@@ -94,10 +94,16 @@ class Network:
 
     @classmethod
     def from_onnx(cls, path: str | Path, *, inputs: Mapping[str, Port | tuple[int, ...]],
-                  outputs: Mapping[str, Port | tuple[int, ...]],
+                  outputs: Mapping[str, Port | tuple[int, ...]] | None = None,
                   parameters: Mapping[str, Port | tuple[int, ...]] | None = None) -> 'Network':
-        # Record an ONNX network source with explicit input and output signatures.
+        # Bind ONNX inputs and infer output ports in model order unless explicitly declared.
         source = Path(path)
+        if outputs is None:
+            from ...model.onnx.signature import infer
+            inputs = cls.__ports(inputs)
+            names, signature = infer(source, {name: (port.shape, port.dtype) for name, port in inputs.items()})
+            inputs = {name: inputs[name] for name in names}
+            outputs = {name: Port(shape, dtype) for name, (shape, dtype) in signature.items()}
         return cls(source.stem, inputs=inputs, outputs=outputs, parameters=parameters, source=source)
 
     def __call__(self, *values: object, parameters: Mapping[str, object] | None = None) -> Expression | tuple[Expression, ...]:

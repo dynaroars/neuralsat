@@ -3,15 +3,21 @@ import torch
 from ...abstraction.constraints.affine.splits import initialize
 from ..domains.batch import DomainBatch
 from ..scoring.table import collect
+from ..scoring.filtering import rank
 from . import policies
 from .activation import children
 from .result import BranchResult
 from .width import Width
+from .packing import depth, expand
 
 
 @beartype
 class FSB:
     # Filter primary and backup reference candidates with fixed-slope child probes.
+    def __init__(self, rank=None):
+        # Use an explicit rank for single-level branching in alternative search trees.
+        self.rank = rank
+
     def prepare(self, inputs, cache, settings):
         # Reserve a small extensible history before optimizing root bounds.
         initialize(inputs, cache, settings)
@@ -25,39 +31,36 @@ class FSB:
         selected = active.nonzero().flatten()
         families = []
         branched = active.clone()
+        split_parents = selected.numel()
         if selected.numel():
-            choice = self.__choose(batch, task, table, selected)
-            families.append(children(batch.select(selected), table.layers[choice], table.coordinates[choice],
-                                     table.points[selected, choice], table.names))
+            families.append(self.__activate(batch, task, table, selected))
         stable = (~active).nonzero().flatten()
         if stable.numel():
             fallback = Width().split(batch.select(stable), task)
             branched[stable] = fallback.branched
             families.append(fallback.children)
-        return BranchResult(DomainBatch.concatenate(families), branched)
+            split_parents += len(fallback.children)//2
+        result = DomainBatch.concatenate(families)
+        return BranchResult(result, branched, splits=len(result)-split_parents)
+
+    def __activate(self, batch, task, table, selected):
+        # Apply either one FSB decision or a complete sequence for a small batch.
+        levels = depth(batch, selected, task) if self.rank is None else 1
+        if levels > 1:
+            return expand(batch, task, table, selected, levels)
+        choice = self.__choose(batch, task, table, selected)
+        return children(batch.select(selected), table.layers[choice], table.coordinates[choice],
+                        table.points[selected, choice], table.names)
 
     def __choose(self, batch, task, table, selected):
         # Compare both candidate families using bounded temporary batches and task-defined child reduction.
         count = min(task.settings.branch_candidates, table.points.shape[1])
-        candidates = tuple(score[selected].topk(count, 1) for score in table.scores)
-        locations = torch.cat([value.indices for value in candidates], 1)
-        valid = torch.cat([value.values > task.settings.branch_score_floor for value in candidates], 1)
         chosen = table.scores[0][selected].argmax(1)
-        scores = table.points.new_full(locations.shape, -torch.inf)
-        enabled = valid.nonzero()
-        capacity = task.settings.search_batch_size * task.settings.branch_probe_batch_multiplier
-        for start in range(0, enabled.shape[0], capacity):
-            if task.budget.expired:
-                break
-            entries = enabled[start:start+capacity]
-            rows, ranks = entries.unbind(1)
-            parent, choice = selected[rows], locations[rows, ranks]
-            trial = children(batch.select(parent), table.layers[choice], table.coordinates[choice],
-                             table.points[parent, choice], table.names)
-            scores[rows, ranks] = task.combine_probe(task.probe(trial).reshape(2, -1).T)
-        best, rank = scores.max(1)
+        locations, scores = rank(batch, task, table, selected, count)
+        rank_index = (torch.isfinite(scores).sum(1)-1).clamp(min=0, max=self.rank or 0)
+        best = scores.gather(1, rank_index[:, None]).squeeze(1)
         improved = best > -torch.inf
-        chosen[improved] = locations[improved, rank[improved]]
+        chosen[improved] = locations[improved, rank_index[improved]]
         return chosen
 
 
