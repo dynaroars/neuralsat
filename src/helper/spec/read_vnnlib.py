@@ -105,8 +105,8 @@ def update_rv_tuple(rv_tuple, op, first, second, num_inputs, num_outputs):
             index1 = int(first[2:])
             index2 = int(second[2:])
 
-            row[index1] = 1
-            row[index2] = -1
+            row[index1] += 1.0
+            row[index2] -= 1.0
         elif first.startswith("Y_"):
             index1 = int(first[2:])
             row[index1] = 1

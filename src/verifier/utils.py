@@ -413,6 +413,24 @@ def _setup_restart(self: verifier.verifier.Verifier, nth_restart: int, objective
 
 
 @beartype
+def _check_trivial_sat(self: verifier.verifier.Verifier, dnf_objectives: DnfObjectives) -> tuple[bool, torch.Tensor | None]:
+    """Return SAT with a valid midpoint input when a disjunct has all-zero constraints with non-negative RHS."""
+    start = dnf_objectives.num_used
+    for idx in range(start, len(dnf_objectives.lower_bounds)):
+        cs_f64 = dnf_objectives.cs_f64[idx]
+        rhs_f64 = dnf_objectives.rhs_f64[idx]
+        if cs_f64.numel() > 0 and torch.all(cs_f64 == 0) and torch.all(rhs_f64 >= 0):
+            lb = dnf_objectives.lower_bounds[idx].view(self.input_shape).to(self.device)
+            ub = dnf_objectives.upper_bounds[idx].view(self.input_shape).to(self.device)
+            adv = (lb * 0.5 + ub * 0.5).clamp(min=lb, max=ub)
+            cs = dnf_objectives.cs[idx].to(self.device)
+            rhs = dnf_objectives.rhs[idx].to(self.device)
+            if check_solution(self.net, adv, cs, rhs, lb, ub):
+                return True, adv
+    return False, None
+
+
+@beartype
 def _pre_attack(self: verifier.verifier.Verifier, dnf_objectives: DnfObjectives, 
                 timeout: int | float = 10.0) -> tuple[bool, torch.Tensor | None]:
     if Settings.use_attack:
