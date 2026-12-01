@@ -31,7 +31,7 @@ def check_adv_multi(input: torch.Tensor, output: torch.Tensor,
         # [num_example, restarts, num_all_spec, output_dim]
         valid = valid.all(-1).view(valid.shape[0], valid.shape[1], len(cond_mat[0]), -1)
         # [num_example, restarts, num_or_spec, num_and_spec]
-        res = ((cond.amax(dim=-1, keepdim=True) < 0.0) & valid).any(dim=-1).any(dim=-1).any(dim=-1)  
+        res = ((cond.amax(dim=-1, keepdim=True) <= 0.0) & valid).any(dim=-1).any(dim=-1).any(dim=-1)  
     else:
         output = output.repeat_interleave(torch.tensor(cond_mat[0]).to(output.device), dim=2)
         # [num_example, num_restarts, num_spec, num_output]

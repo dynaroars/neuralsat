@@ -84,6 +84,11 @@ class Verifier:
     def _verify(self: 'Verifier', dnf_objectives: 'DnfObjectives', preconditions: list, timeout: int | float = 3600.0, force_split: str | None = None) -> str:
         if not len(dnf_objectives):
             return ReturnStatus.UNSAT
+
+        # trivially satisfied specification (e.g., tautology Y_0 >= Y_0 -> 0 * Y <= 0)
+        is_trivial_sat, self.adv = self._check_trivial_sat(dnf_objectives)
+        if is_trivial_sat:
+            return ReturnStatus.SAT
         
         # attack
         is_attacked, self.adv = self._pre_attack(copy.deepcopy(dnf_objectives), timeout=min(10.0, timeout * 0.1))
@@ -524,6 +529,7 @@ class Verifier:
         _init_abstractor,
         _check_timeout,
         _setup_restart, _setup_restart_naive,
+        _check_trivial_sat,
         _pre_attack, _attack, _mip_attack, _check_adv,
         _get_learned_conflict_clauses, _check_full_assignment,
         _check_invoke_cpu_tightening, _update_tightening_patience,
