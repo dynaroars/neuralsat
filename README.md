@@ -53,6 +53,39 @@ solver.optimize(G, target=1.0)
 upper_bound = solver.upperbound
 ```
 
+## GR with explicit constraints
+
+```python
+import neuralsat as ns
+
+classifier = ns.Network.from_onnx(
+    "/path/to/network/classifier.onnx",
+    inputs={"image": input_shape},
+)
+
+x = ns.Tensor("x", shape=input_shape)
+y = ns.Tensor("y", shape=input_shape)
+scores_x, scores_y = classifier(x), classifier(y)
+
+# Three classes, with source class 0 and destination class 2.
+margin = ns.Min(
+    scores_x[0, 0] - scores_x[0, 1],
+    scores_x[0, 0] - scores_x[0, 2],
+)
+
+solver = ns.Solver(timeout=300)
+domain = ns.Box(lower, upper)
+solver.add(ns.In(x, domain), ns.In(y, domain))
+solver.add(ns.All(ns.Abs(x - y) <= epsilon))
+solver.add(margin >= 0)
+solver.add(scores_y[0, 2] >= scores_y[0, 0])
+solver.add(scores_y[0, 2] >= scores_y[0, 1])
+
+solver.optimize(margin, target=1.0)
+# GR assigns zero when no source-to-destination transition is feasible.
+upper_bound = solver.upperbound.clamp(min=0)
+```
+
 ## OD — object detection
 
 ```python

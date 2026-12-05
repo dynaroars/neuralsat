@@ -7,6 +7,7 @@ from ...relaxation.sector import difference_certificate
 from math import prod
 from .gr_objective import GRObjective
 from ...relaxation.objectives import ClassDifferenceRows
+from ....abstraction.bounding.joint import tighten
 
 
 @relaxations.register('global_robustness')
@@ -29,4 +30,4 @@ def global_robustness(builder, expression) -> Relaxation:
     certificates = difference_certificate(builder, left, right, coefficient,
                                            couplings(builder.specification, builder.settings), objective)
     # Require the destination class to win and apply zero for an empty transition.
-    return Relaxation(output, (Guard(destination_gaps, -1, local=True),), 0., certificates)
+    return Relaxation(output, (Guard(destination_gaps, -1, local=True),), 0., certificates, tighten)

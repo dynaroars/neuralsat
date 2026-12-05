@@ -98,3 +98,46 @@ class SupportTests(unittest.TestCase):
         torch.testing.assert_close(gradients[0], self.__gradient(coefficients, lower, upper), rtol=0, atol=0)
         torch.testing.assert_close(gradients[1], lower.new_tensor([[3.]]))
         torch.testing.assert_close(gradients[2], upper.new_tensor([[-3.]]))
+
+    def test_dense_asymmetric_endpoints(self):
+        # Preserve the selected endpoint when the interval midpoint loses the smaller magnitude endpoint.
+        lower = self.lower.new_tensor([[-2**54], [-1.]])
+        upper = self.upper.new_tensor([[1.], [2**54]])
+        coefficients = self.coefficients.new_tensor([[[-1.]], [[1.]]])
+        torch.testing.assert_close(Bounds(lower, upper).minimum(coefficients), lower.new_tensor([[-1.], [-1.]]))
+
+    def test_dense_endpoint_and_coefficient_gradients(self):
+        # Match all operand derivatives between batched matrix support and the pointwise endpoint formulation.
+        lower = self.lower.repeat(2, 1).requires_grad_()
+        upper = self.upper.repeat(2, 1).requires_grad_()
+        coefficients = self.coefficients.repeat(2, 1, 1).requires_grad_()
+        gradient = lower.new_tensor([[1., -2.], [3., .5]])
+        actual = Bounds(lower, upper).minimum(coefficients)
+        expected = terms(coefficients, lower[:, None], upper[:, None]).sum(-1)
+        torch.testing.assert_close(actual, expected)
+        inputs = coefficients, lower, upper
+        for result, reference in zip(torch.autograd.grad(actual, inputs, gradient),
+                                     torch.autograd.grad(expected, inputs, gradient), strict=True):
+            torch.testing.assert_close(result, reference)
+
+    def test_dense_overflow_cannot_certify_a_finite_objective(self):
+        # Discard a nonfinite signed accumulation instead of turning overflow into an infeasibility certificate.
+        maximum = torch.finfo(self.lower.dtype).max
+        point = torch.full_like(self.lower[:, :3], maximum)
+        coefficients = self.coefficients.new_tensor([[[1., -1., 1.]]], requires_grad=True)
+        result = Bounds(point, point).minimum(coefficients)
+        self.assertEqual(result.item(), -torch.inf)
+        torch.testing.assert_close(torch.autograd.grad(result.sum(), coefficients)[0], torch.zeros_like(coefficients))
+
+    def test_invalid_rows_do_not_contaminate_endpoint_gradients(self):
+        # Discard nonfinite coefficient rows while preserving finite rows and their endpoint derivatives.
+        lower = self.lower[:, :3].clone().requires_grad_()
+        upper = self.upper[:, :3].clone().requires_grad_()
+        coefficients = self.coefficients.new_tensor([[[torch.inf, 0., 0.], [1., -1., 0.]]], requires_grad=True)
+        result = Bounds(lower, upper).minimum(coefficients)
+        self.assertEqual(result[0, 0], -torch.inf)
+        self.assertEqual(result[0, 1], 5)
+        gradients = torch.autograd.grad(result.sum(), (coefficients, lower, upper))
+        torch.testing.assert_close(gradients[0][:, 0], torch.zeros_like(lower))
+        torch.testing.assert_close(gradients[1], lower.new_tensor([[1., 0., 0.]]))
+        torch.testing.assert_close(gradients[2], upper.new_tensor([[0., -1., 0.]]))

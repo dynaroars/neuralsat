@@ -19,6 +19,7 @@ from ...constraints.domains.box import BoxDomain
 from ....common.budget import Budget
 from .target import UpperTarget
 from ..clipping.prepare import prepare as clip
+from .refinement import Tightener, unchanged
 
 
 @beartype
@@ -41,6 +42,7 @@ class ConstrainedBound:
     floor: float
     domain: BoxDomain | None = None
     certificates: tuple = ()
+    tightener: Tightener = unchanged
 
     def prepare(self, settings: Settings = DEFAULTS, budget: Budget | None = None, cache: BoundCache | None = None):
         # Refine intermediate intervals and construct negated output objectives for upper bounding.
@@ -70,6 +72,12 @@ class ConstrainedBound:
         # Intersect optimized and interval bounds before applying the quantity's floor.
         upper = torch.minimum(-optimized.lower.reshape(shape), ceiling).clamp(min=self.floor)
         history = tuple(torch.minimum(-value.reshape(shape), ceiling).clamp(min=self.floor) for value in optimized.history)
+        if target is None or not bool((upper < target).all()):
+            refined = self.tightener(self.graph, values, self.output, constraints, domain, upper,
+                                     settings, budget, cache)
+            if refined is not upper:
+                upper = refined.clamp(min=self.floor)
+                history += (upper.detach(),)
         return ConstrainedResult(upper, history, optimized)
 
     def probe(self, inputs, cache, settings):

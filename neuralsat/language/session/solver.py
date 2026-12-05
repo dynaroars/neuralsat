@@ -10,7 +10,7 @@ from ...common.precision import scope as precision_scope
 
 @beartype
 class Solver:
-    # Maintain incremental assertions and execute registered quantity optimization.
+    # Maintain incremental assertions and execute constrained numeric optimization.
     def __init__(self, *, timeout: int | float | None = DEFAULTS.timeout, device: str = DEFAULTS.device,
                  settings: Settings = DEFAULTS) -> None:
         # Create an incremental assertion session with explicit solver settings and no retained result.

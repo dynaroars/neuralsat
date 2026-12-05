@@ -124,6 +124,16 @@ class Settings:
     domain_chunk_bytes: int = 16777216
     domain_transfer_bytes: int = 16777216
     quadratic_enabled: bool = True
+    joint_enabled: bool = True
+    joint_iterations: int = 100
+    joint_branch_iterations: int = 20
+    joint_learning_rate: float = 0.03
+    joint_budget_fraction: float = 0.25
+    joint_max_variables: int = 256
+    joint_max_bytes: int = 268435456
+    joint_batch_size: int = 8
+    joint_working_factor: int = 16
+    joint_families: tuple[str, ...] = ('affine', 'diffpoly', 'sector', 'quadratic', 'polynomial')
     quadratic_iterations: int = 200
     quadratic_learning_rate: float = 0.01
     quadratic_backtracks: int = 24
@@ -211,6 +221,12 @@ class Settings:
             raise ValueError("Quadratic backtracking requires positive steps and a contraction in (0, 1).")
         if self.quadratic_iterations < 0 or self.quadratic_learning_rate <= 0:
             raise ValueError('Quadratic iterations must be nonnegative and learning rate positive.')
+        if min(self.joint_iterations, self.joint_branch_iterations) < 0 or not isfinite(self.joint_learning_rate) or self.joint_learning_rate <= 0:
+            raise ValueError('Joint iterations must be nonnegative and learning rate finite and positive.')
+        if not 0 < self.joint_budget_fraction <= 1 or min(self.joint_max_variables, self.joint_max_bytes, self.joint_batch_size, self.joint_working_factor) < 1:
+            raise ValueError('Joint relaxation requires positive time and memory budgets.')
+        if len(set(self.joint_families)) != len(self.joint_families) or set(self.joint_families)-{'affine', 'diffpoly', 'sector', 'quadratic', 'polynomial'}:
+            raise ValueError('Joint constraint families must be unique supported family names.')
         if min(self.quadratic_pivot_floor, self.quadratic_reference_floor) <= 0 or not 0 < self.quadratic_slack_floor < 0.5:
             raise ValueError('Quadratic support floors must preserve positive pivots and slack.')
         if not self.spatial_intermediate_representation.strip() or self.patch_max_bytes < 1:
@@ -231,6 +247,8 @@ class Settings:
             raise ValueError('Sector floors must preserve positive slack and simplex weights.')
         if self.sector_dtype != 'float64':
             raise ValueError('Sector factorization requires float64.')
+        if not isfinite(self.sector_roundoff) or self.sector_roundoff < 0:
+            raise ValueError('Sector roundoff allowance must be finite and nonnegative.')
         if self.slope_iterations < 0 or min(self.intermediate_chunk_size, self.leaf_coefficient_elements) < 1:
             raise ValueError('Iterations must be nonnegative and chunk size positive.')
         if min(self.slope_learning_rate, self.branch_learning_rate) <= 0:

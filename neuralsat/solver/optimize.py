@@ -20,6 +20,8 @@ from .tasks.optimization import OptimizationTask
 def run(expression: Expression, specification: Specification, settings: Settings,
         target: int | float | None) -> OptimizationResult:
     # Compile an optimization request, establish root bounds, and invoke branch-and-bound.
+    if expression.sort != 'Real':
+        raise TypeError('Optimization requires a real-valued objective.')
     if target is not None and (type(target) is bool or not isfinite(target)):
         raise ValueError('An optimization target must be finite; omit it for unrestricted tightening.')
     # Share one deadline across compilation, root tightening, and child batches.

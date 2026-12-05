@@ -1,6 +1,6 @@
 from beartype import beartype
-from ....abstraction.operators import Affine, MatMul
-from ....abstraction.operators.shape import Concat, Reshape, Slice
+from ....abstraction.operators import MatMul
+from ....abstraction.operators.shape import Concat, Reshape, ShapeMap, Slice
 from ..engine import Lowerer
 from ....language.core.expression import Expression
 from ..registry import numeric as registry
@@ -11,7 +11,7 @@ from ..operands import operands
 @beartype
 def reshape(builder: Lowerer, expression: Expression) -> str:
     # Lower the requested shape transformation without changing the element order.
-    return builder.append(expression, Affine(Reshape(expression.shape)), operands(builder, expression))
+    return builder.append(expression, ShapeMap(Reshape(expression.shape)), operands(builder, expression))
 
 
 @registry.register('index')
@@ -25,7 +25,7 @@ def indexing(builder: Lowerer, expression: Expression) -> str:
         if kind not in constructors:
             raise NotImplementedError('Dynamic indexing lowering is not integrated yet.')
         indices.append(constructors[kind](*parameters))
-    return builder.append(expression, Affine(Slice(tuple(indices))), operands(builder, expression))
+    return builder.append(expression, ShapeMap(Slice(tuple(indices))), operands(builder, expression))
 
 
 @beartype
@@ -39,7 +39,7 @@ def newaxis() -> None:
 def concat(builder: Lowerer, expression: Expression) -> str:
     # Import concatenation with its declared tensor axis.
     axis = dict(expression.attributes)['axis']+1
-    return builder.append(expression, Affine(Concat(axis)), operands(builder, expression))
+    return builder.append(expression, ShapeMap(Concat(axis)), operands(builder, expression))
 
 
 @registry.register('matmul')

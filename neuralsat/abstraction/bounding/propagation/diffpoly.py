@@ -2,19 +2,7 @@ from beartype import beartype
 from dataclasses import dataclass
 import torch
 from ..intervals.bounds import Bounds
-
-
-@beartype
-def quadratic_range(quadratic, linear, lower, upper):
-    # Compute quadratic extrema from endpoints and any interior stationary point.
-    left = quadratic * lower.square() + linear * lower
-    right = quadratic * upper.square() + linear * upper
-    safe = torch.where(quadratic != 0, quadratic, torch.ones_like(quadratic))
-    stationary = -linear / (2 * safe)
-    inside = (quadratic != 0) & (stationary >= lower) & (stationary <= upper)
-    value = quadratic * stationary.square() + linear * stationary
-    lo, hi = torch.minimum(left, right), torch.maximum(left, right)
-    return torch.where(inside, torch.minimum(lo, value), lo), torch.where(inside, torch.maximum(hi, value), hi)
+from .relu_polynomial import envelope, quadratic_range
 
 
 @beartype
@@ -46,15 +34,8 @@ def relu_difference(left: Bounds, right: Bounds, difference: Bounds, *, curvatur
         raise ValueError('Paired bounds must have equal batched shapes.')
     lower, upper = torch.minimum(left.lower, right.lower), torch.maximum(left.upper, right.upper)
     unstable = (lower < 0) & (upper > 0)
-    span = torch.where(unstable, upper - lower, torch.ones_like(lower))
-    q = torch.where(unstable, curvature * torch.minimum(upper, -lower) / span.square(), 0.)
-    chord = torch.where(unstable, upper / span, (lower >= 0).to(lower.dtype))
-    k = chord - q * (lower + upper)
+    q, k, residual_lower, residual_upper = envelope(lower, upper, curvature)
     zero = torch.zeros_like(lower)
-    negative_lower, negative_upper = quadratic_range(-q, -k, torch.minimum(lower, zero), torch.minimum(upper, zero))
-    positive_lower, positive_upper = quadratic_range(-q, 1 - k, torch.maximum(lower, zero), torch.maximum(upper, zero))
-    residual_lower = torch.minimum(negative_lower, positive_lower)
-    residual_upper = torch.maximum(negative_upper, positive_upper)
     lipschitz = torch.stack(((-2 * q * lower - k).abs(), k.abs(),
                              (1 - k).abs(), (1 - k - 2 * q * upper).abs())).amax(0)
     reach = torch.maximum(difference.lower.abs(), difference.upper.abs())

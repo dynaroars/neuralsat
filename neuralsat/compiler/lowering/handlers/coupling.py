@@ -19,6 +19,9 @@ class Distance:
         x, y = difference.operands
         if x.operator != 'symbol' or y.operator != 'symbol' or x.shape != y.shape or x.value == y.value:
             return None
+        # Keep expanded tolerance axes as explicit guards when a coordinatewise input coupling cannot represent them.
+        if expression.shape != x.shape:
+            return None
         epsilon = constants(right, settings, 'upper')
         if (epsilon < 0).any():
             return None

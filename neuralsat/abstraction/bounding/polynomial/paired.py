@@ -1,6 +1,6 @@
 from beartype import beartype
 import torch
-from ..propagation.diffpoly import quadratic_range
+from ..propagation.relu_polynomial import envelope
 from .substitution import substitute
 
 
@@ -28,15 +28,8 @@ def relu_envelope(before, after, distance, output_distance, curvature, rows):
     out_middle, out_radius = coordinates(after)
     out_radius = torch.where(out_radius > 0, out_radius, 1.)
     scale = torch.where(output_distance > 0, output_distance, 1.)
-    unstable = (lower < 0) & (upper > 0)
-    span = torch.where(unstable, upper-lower, 1.)
-    q = torch.where(unstable, curvature * torch.minimum(upper, -lower) / span.square(), 0.)
-    chord = torch.where(unstable, upper / span, (lower >= 0).to(lower.dtype))
-    k = chord - q * (lower + upper)
+    q, k, elo, ehi = envelope(lower, upper, curvature)
     zero = torch.zeros_like(lower)
-    nlo, nhi = quadratic_range(-q, -k, torch.minimum(lower, zero), torch.minimum(upper, zero))
-    plo, phi = quadratic_range(-q, 1-k, torch.maximum(lower, zero), torch.maximum(upper, zero))
-    elo, ehi = torch.minimum(nlo, plo), torch.maximum(nhi, phi)
     center, error = (elo+ehi)/2, (ehi-elo)/2
     mean = torch.stack(((q*middle.square()+k*middle+center-out_middle)/out_radius,
                         (2*q*middle+k)*radius/out_radius, q*radius.square()/out_radius,
